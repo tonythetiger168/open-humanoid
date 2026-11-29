@@ -9,17 +9,20 @@ Functions:
   - Watchdog timer
   - Communication health check
 """
+
 import numpy as np
 from typing import Dict, List, Tuple, Optional
 from dataclasses import dataclass
 from enum import Enum, auto
 import time
 
+
 class SafetyLevel(Enum):
     NORMAL = auto()
     WARNING = auto()
     CRITICAL = auto()
     EMERGENCY = auto()
+
 
 @dataclass
 class SafetyConfig:
@@ -30,8 +33,8 @@ class SafetyConfig:
 
     # Joint limits
     joint_limit_margin: float = 0.05  # rad
-    max_joint_velocity: float = 6.0   # rad/s
-    max_joint_torque: float = 15.0   # Nm
+    max_joint_velocity: float = 6.0  # rad/s
+    max_joint_torque: float = 15.0  # Nm
 
     # Power
     battery_low_voltage: float = 22.0
@@ -50,12 +53,13 @@ class SafetyConfig:
     auto_recovery_attempts: int = 3
     recovery_delay_s: float = 2.0
 
+
 class SafetyMonitor:
-    def __init__(self, config: SafetyConfig = None):
+    def __init__(self, config: SafetyConfig | None = None):
         self.cfg = config or SafetyConfig()
         self.level = SafetyLevel.NORMAL
         self.emergency_active = False
-        self.emergency_source = None
+        self.emergency_source: str | None = None
         self.watchdog_last_feed = time.time()
         self.communication_last_seen = time.time()
         self.recovery_attempts = 0
@@ -68,14 +72,22 @@ class SafetyMonitor:
             self._trigger_fault("FALL", f"Base Z too low: {base_pos[2]:.3f}m")
             return True
         if abs(base_rpy[0]) > self.cfg.fall_roll_threshold:
-            self._trigger_fault("FALL", f"Roll exceeded: {np.degrees(base_rpy[0]):.1f}deg")
+            self._trigger_fault(
+                "FALL", f"Roll exceeded: {np.degrees(base_rpy[0]):.1f}deg"
+            )
             return True
         if abs(base_rpy[1]) > self.cfg.fall_pitch_threshold:
-            self._trigger_fault("FALL", f"Pitch exceeded: {np.degrees(base_rpy[1]):.1f}deg")
+            self._trigger_fault(
+                "FALL", f"Pitch exceeded: {np.degrees(base_rpy[1]):.1f}deg"
+            )
             return True
         return False
 
-    def check_joint_limits(self, joint_states: Dict[str, Dict], joint_limits: Dict[str, Tuple[float, float]]) -> List[str]:
+    def check_joint_limits(
+        self,
+        joint_states: Dict[str, Dict],
+        joint_limits: Dict[str, Tuple[float, float]],
+    ) -> List[str]:
         """Check if any joint is near or exceeding limits."""
         violations = []
         for name, state in joint_states.items():
@@ -87,9 +99,14 @@ class SafetyMonitor:
             effort = state.get("effort", 0.0)
 
             # Position limit
-            if pos < lower + self.cfg.joint_limit_margin or pos > upper - self.cfg.joint_limit_margin:
+            if (
+                pos < lower + self.cfg.joint_limit_margin
+                or pos > upper - self.cfg.joint_limit_margin
+            ):
                 violations.append(f"{name}: position near limit ({pos:.3f} rad)")
-                self._trigger_warning("JOINT_LIMIT", f"{name} near limit: {pos:.3f} rad")
+                self._trigger_warning(
+                    "JOINT_LIMIT", f"{name} near limit: {pos:.3f} rad"
+                )
 
             # Velocity limit
             if abs(vel) > self.cfg.max_joint_velocity:
@@ -99,18 +116,26 @@ class SafetyMonitor:
             # Torque limit
             if abs(effort) > self.cfg.max_joint_torque:
                 violations.append(f"{name}: torque exceeded ({effort:.3f} Nm)")
-                self._trigger_critical("JOINT_TORQUE", f"{name} torque: {effort:.3f} Nm")
+                self._trigger_critical(
+                    "JOINT_TORQUE", f"{name} torque: {effort:.3f} Nm"
+                )
 
         return violations
 
-    def check_power(self, battery_voltage: float, battery_current: float, 
-                    temperatures: Dict[str, float]) -> bool:
+    def check_power(
+        self,
+        battery_voltage: float,
+        battery_current: float,
+        temperatures: Dict[str, float],
+    ) -> bool:
         """Check power system health."""
         fault = False
 
         # Battery voltage
         if battery_voltage < self.cfg.battery_critical_voltage:
-            self._trigger_emergency("BATTERY_CRITICAL", f"Voltage: {battery_voltage:.1f}V")
+            self._trigger_emergency(
+                "BATTERY_CRITICAL", f"Voltage: {battery_voltage:.1f}V"
+            )
             fault = True
         elif battery_voltage < self.cfg.battery_low_voltage:
             self._trigger_warning("BATTERY_LOW", f"Voltage: {battery_voltage:.1f}V")
@@ -227,6 +252,7 @@ class SafetyMonitor:
             self.fault_history.pop(0)
         print(f"[SAFETY] {self.level.name}: {code} - {detail}")
 
+
 # ============================================================
 # Emergency Stop Handler (Hardware Interface)
 # ============================================================
@@ -240,10 +266,13 @@ class EmergencyStopHandler:
         """Initialize hardware emergency stop pin."""
         try:
             import RPi.GPIO as GPIO
+
             self.hardware_pin = gpio_pin
             GPIO.setmode(GPIO.BCM)
             GPIO.setup(gpio_pin, GPIO.IN, pull_up_down=GPIO.PUD_UP)
-            GPIO.add_event_detect(gpio_pin, GPIO.FALLING, callback=self._hw_callback, bouncetime=200)
+            GPIO.add_event_detect(
+                gpio_pin, GPIO.FALLING, callback=self._hw_callback, bouncetime=200
+            )
             print(f"[E-Stop] Hardware E-stop initialized on GPIO {gpio_pin}")
         except ImportError:
             print("[E-Stop] RPi.GPIO not available, software-only mode")
