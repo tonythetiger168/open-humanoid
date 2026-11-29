@@ -6,20 +6,28 @@ Observation Space: (joint_pos, joint_vel, imu, foot_force, command)
 Action Space: target joint positions (12 leg joints) or CoM offset
 Reward: balance + forward_velocity - energy - fall_penalty
 """
+
 import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
 from typing import Dict, Tuple, Optional
 import sys, os
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from simulation.pybullet_env import OpenHumanoidSim, SimConfig
 from control.main_controller import RobotController, ControlMode
 
+
 class HumanoidRLEnv(gym.Env):
     metadata = {"render_modes": ["human", "rgb_array"], "render_fps": 50}
 
-    def __init__(self, render_mode: Optional[str] = None, terrain: str = "flat",
-                 target_velocity: float = 0.5, max_episode_steps: int = 1000):
+    def __init__(
+        self,
+        render_mode: Optional[str] = None,
+        terrain: str = "flat",
+        target_velocity: float = 0.5,
+        max_episode_steps: int = 1000,
+    ):
         super().__init__()
         self.render_mode = render_mode
         self.target_velocity = target_velocity
@@ -31,7 +39,7 @@ class HumanoidRLEnv(gym.Env):
             use_gui=(render_mode == "human"),
             terrain_type=terrain,
             sim_freq=240.0,
-            control_freq=50.0
+            control_freq=50.0,
         )
         self.sim = OpenHumanoidSim(cfg)
         self.sim.init()
@@ -57,10 +65,16 @@ class HumanoidRLEnv(gym.Env):
         # Leg joint velocities (12)
         leg_vel = self.sim.get_joint_velocities_array(self.sim.JOINT_NAMES[:12])
         # IMU: roll, pitch, yaw, roll_vel, pitch_vel, yaw_vel (6)
-        imu = np.array([
-            self.sim.base_pose["orn"][0], self.sim.base_pose["orn"][1], self.sim.base_pose["orn"][2],
-            self.sim.base_pose["omega"][0], self.sim.base_pose["omega"][1], self.sim.base_pose["omega"][2]
-        ])
+        imu = np.array(
+            [
+                self.sim.base_pose["orn"][0],
+                self.sim.base_pose["orn"][1],
+                self.sim.base_pose["orn"][2],
+                self.sim.base_pose["omega"][0],
+                self.sim.base_pose["omega"][1],
+                self.sim.base_pose["omega"][2],
+            ]
+        )
         # Foot forces (2)
         foot = np.array([self.sim.foot_force["left"], self.sim.foot_force["right"]])
         # Command (3)
@@ -76,7 +90,7 @@ class HumanoidRLEnv(gym.Env):
 
         # 2. Balance reward (keep upright)
         roll, pitch = self.sim.base_pose["orn"][0], self.sim.base_pose["orn"][1]
-        balance_reward = - (roll**2 + pitch**2) * 10.0
+        balance_reward = -(roll**2 + pitch**2) * 10.0
 
         # 3. Height reward
         height_reward = -abs(self.sim.base_pose["pos"][2] - 0.95) * 5.0
@@ -95,7 +109,14 @@ class HumanoidRLEnv(gym.Env):
         if self.sim.base_pose["pos"][2] < 0.4 or abs(roll) > 1.0 or abs(pitch) > 1.0:
             fall_penalty = -100.0
 
-        total_reward = vel_reward + balance_reward + height_reward + energy_penalty + contact_reward + fall_penalty
+        total_reward = (
+            vel_reward
+            + balance_reward
+            + height_reward
+            + energy_penalty
+            + contact_reward
+            + fall_penalty
+        )
 
         info = {
             "vel_reward": vel_reward,
@@ -131,10 +152,18 @@ class HumanoidRLEnv(gym.Env):
     def step(self, action: np.ndarray):
         # Apply action: add offsets to default standing pose
         default = {
-            'l_hip_yaw_joint': 0.0, 'l_hip_roll_joint': 0.0, 'l_hip_pitch_joint': -0.15,
-            'l_knee_pitch_joint': 0.30, 'l_ankle_pitch_joint': -0.15, 'l_ankle_roll_joint': 0.0,
-            'r_hip_yaw_joint': 0.0, 'r_hip_roll_joint': 0.0, 'r_hip_pitch_joint': -0.15,
-            'r_knee_pitch_joint': 0.30, 'r_ankle_pitch_joint': -0.15, 'r_ankle_roll_joint': 0.0,
+            "l_hip_yaw_joint": 0.0,
+            "l_hip_roll_joint": 0.0,
+            "l_hip_pitch_joint": -0.15,
+            "l_knee_pitch_joint": 0.30,
+            "l_ankle_pitch_joint": -0.15,
+            "l_ankle_roll_joint": 0.0,
+            "r_hip_yaw_joint": 0.0,
+            "r_hip_roll_joint": 0.0,
+            "r_hip_pitch_joint": -0.15,
+            "r_knee_pitch_joint": 0.30,
+            "r_ankle_pitch_joint": -0.15,
+            "r_ankle_roll_joint": 0.0,
         }
         leg_names = list(default.keys())
         targets = {}
@@ -143,7 +172,11 @@ class HumanoidRLEnv(gym.Env):
 
         # Step simulation multiple times for control freq
         for _ in range(int(self.sim.cfg.sim_freq / self.sim.cfg.control_freq)):
-            self.sim.step(controller_callback=lambda s: s.set_joint_positions(targets, max_force=80.0))
+            self.sim.step(
+                controller_callback=lambda s: s.set_joint_positions(
+                    targets, max_force=80.0
+                )
+            )
 
         obs = self._get_obs()
         reward, info = self._compute_reward(action)
@@ -151,7 +184,11 @@ class HumanoidRLEnv(gym.Env):
         # Check termination
         terminated = False
         truncated = False
-        if self.sim.base_pose["pos"][2] < 0.4 or abs(self.sim.base_pose["orn"][0]) > 1.0 or abs(self.sim.base_pose["orn"][1]) > 1.0:
+        if (
+            self.sim.base_pose["pos"][2] < 0.4
+            or abs(self.sim.base_pose["orn"][0]) > 1.0
+            or abs(self.sim.base_pose["orn"][1]) > 1.0
+        ):
             terminated = True
         self.step_count += 1
         if self.step_count >= self.max_episode_steps:
@@ -168,6 +205,7 @@ class HumanoidRLEnv(gym.Env):
 
     def close(self):
         self.sim.close()
+
 
 # ============================================================
 # Training Script (PPO with Stable-Baselines3)

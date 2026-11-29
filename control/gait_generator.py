@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """OpenHumanoid v1.0 - Gait Generator & Whole-Body Controller"""
+
 import numpy as np
 from typing import Tuple, List, Dict, Optional
 from dataclasses import dataclass
 from enum import Enum, auto
 import math
 
+
 class GaitPhase(Enum):
     LEFT_SUPPORT = auto()
     RIGHT_SUPPORT = auto()
     DOUBLE_SUPPORT = auto()
+
 
 @dataclass
 class GaitConfig:
@@ -21,25 +24,42 @@ class GaitConfig:
     num_steps: int = 10
     walk_direction: float = 0.0
 
+
 class FootstepPlanner:
-    def __init__(self, config: GaitConfig = None):
+    def __init__(self, config: GaitConfig | None = None):
         self.cfg = config or GaitConfig()
+
     def plan_straight(self, start_l, start_r) -> List[Dict]:
         steps = []
         l_pos, r_pos = start_l.copy(), start_r.copy()
-        d = np.array([math.cos(self.cfg.walk_direction), math.sin(self.cfg.walk_direction)])
+        d = np.array(
+            [math.cos(self.cfg.walk_direction), math.sin(self.cfg.walk_direction)]
+        )
         for i in range(self.cfg.num_steps):
             if i % 2 == 0:
                 n = l_pos + d * self.cfg.step_length
                 n[1] = self.cfg.step_width / 2
-                steps.append({"foot": "left", "pos": n.copy(), "time": i * self.cfg.step_duration})
+                steps.append(
+                    {
+                        "foot": "left",
+                        "pos": n.copy(),
+                        "time": i * self.cfg.step_duration,
+                    }
+                )
                 l_pos = n
             else:
                 n = r_pos + d * self.cfg.step_length
                 n[1] = -self.cfg.step_width / 2
-                steps.append({"foot": "right", "pos": n.copy(), "time": i * self.cfg.step_duration})
+                steps.append(
+                    {
+                        "foot": "right",
+                        "pos": n.copy(),
+                        "time": i * self.cfg.step_duration,
+                    }
+                )
                 r_pos = n
         return steps
+
 
 class SwingTrajectory:
     def __init__(self, start, end, height, duration):
@@ -48,23 +68,35 @@ class SwingTrajectory:
         self.height = height
         self.duration = duration
         self.delta = self.end - self.start
+
     def position(self, t):
         s = np.clip(t / self.duration, 0.0, 1.0)
         p0, p1 = self.start, self.start + self.delta / 3
         p2, p3 = self.end - self.delta / 3, self.end
-        pos = (1-s)**3 * p0 + 3*s*(1-s)**2 * p1 + 3*s**2*(1-s) * p2 + s**3 * p3
+        pos = (
+            (1 - s) ** 3 * p0
+            + 3 * s * (1 - s) ** 2 * p1
+            + 3 * s**2 * (1 - s) * p2
+            + s**3 * p3
+        )
         lift = 4 * self.height * s * (1 - s)
         pos[2] = self.start[2] + (self.end[2] - self.start[2]) * s + lift
         return pos
+
     def velocity(self, t):
         s = np.clip(t / self.duration, 0.0, 1.0)
         ds = 1.0 / self.duration
         p0, p1 = self.start, self.start + self.delta / 3
         p2, p3 = self.end - self.delta / 3, self.end
-        vel = (3*(1-s)**2*(p1-p0) + 6*(1-s)*s*(p2-p1) + 3*s**2*(p3-p2)) * ds
-        lift_vel = 4 * self.height * (1 - 2*s) * ds
+        vel = (
+            3 * (1 - s) ** 2 * (p1 - p0)
+            + 6 * (1 - s) * s * (p2 - p1)
+            + 3 * s**2 * (p3 - p2)
+        ) * ds
+        lift_vel = 4 * self.height * (1 - 2 * s) * ds
         vel[2] = (self.end[2] - self.start[2]) * ds + lift_vel
         return vel
+
 
 class GaitFSM:
     def __init__(self, step_duration=0.8, ds_ratio=0.2):
@@ -74,11 +106,16 @@ class GaitFSM:
         self.phase = GaitPhase.DOUBLE_SUPPORT
         self.time_in_phase = 0.0
         self.next_foot = "left"
+
     def update(self, dt):
         self.time_in_phase += dt
         if self.phase == GaitPhase.DOUBLE_SUPPORT:
             if self.time_in_phase >= self.ds_time / 2:
-                self.phase = GaitPhase.LEFT_SUPPORT if self.next_foot == "right" else GaitPhase.RIGHT_SUPPORT
+                self.phase = (
+                    GaitPhase.LEFT_SUPPORT
+                    if self.next_foot == "right"
+                    else GaitPhase.RIGHT_SUPPORT
+                )
                 self.time_in_phase = 0.0
         else:
             if self.time_in_phase >= self.ss_time:
@@ -86,10 +123,14 @@ class GaitFSM:
                 self.time_in_phase = 0.0
                 self.next_foot = "right" if self.next_foot == "left" else "left"
         return self.phase, self.time_in_phase, self.next_foot
+
     def support_foot(self):
-        if self.phase == GaitPhase.LEFT_SUPPORT: return "left"
-        if self.phase == GaitPhase.RIGHT_SUPPORT: return "right"
+        if self.phase == GaitPhase.LEFT_SUPPORT:
+            return "left"
+        if self.phase == GaitPhase.RIGHT_SUPPORT:
+            return "right"
         return "both"
+
 
 @dataclass
 class WalkConfig:
@@ -99,13 +140,14 @@ class WalkConfig:
     foot_lift_height: float = 0.05
     gravity: float = 9.81
 
+
 class WalkingPatternGenerator:
-    def __init__(self, config: WalkConfig = None):
+    def __init__(self, config: WalkConfig | None = None):
         self.cfg = config or WalkConfig()
         self.omega = math.sqrt(self.cfg.gravity / self.cfg.com_height)
         self.fsm = GaitFSM(self.cfg.step_duration, self.cfg.double_support_ratio)
         self.planner = FootstepPlanner()
-        self.footsteps = []
+        self.footsteps: list[dict] = []
         self.com_pos = np.array([0.0, 0.0, self.cfg.com_height])
         self.com_vel = np.zeros(3)
         self.l_foot = np.array([0.0, 0.08, 0.0])
@@ -133,13 +175,25 @@ class WalkingPatternGenerator:
         self.com_vel[:2] += com_acc * dt
         self.com_pos[:2] += self.com_vel[:2] * dt
         swing_pos = swing_vel = None
-        if phase in (GaitPhase.LEFT_SUPPORT, GaitPhase.RIGHT_SUPPORT) and self.footsteps:
+        if (
+            phase in (GaitPhase.LEFT_SUPPORT, GaitPhase.RIGHT_SUPPORT)
+            and self.footsteps
+        ):
             swing_f = "right" if support == "left" else "left"
             if self.swing_traj is None or getattr(self, "_last_p", None) != phase:
                 for fs in self.footsteps:
                     if fs["foot"] == swing_f:
-                        start = self.r_foot.copy() if swing_f == "right" else self.l_foot.copy()
-                        self.swing_traj = SwingTrajectory(start, fs["pos"], self.cfg.foot_lift_height, self.fsm.ss_time)
+                        start = (
+                            self.r_foot.copy()
+                            if swing_f == "right"
+                            else self.l_foot.copy()
+                        )
+                        self.swing_traj = SwingTrajectory(
+                            start,
+                            fs["pos"],
+                            self.cfg.foot_lift_height,
+                            self.fsm.ss_time,
+                        )
                         self.swing_start = t_phase
                         break
             if self.swing_traj is not None:
@@ -151,15 +205,22 @@ class WalkingPatternGenerator:
                     self.r_foot = swing_pos.copy()
         self._last_p = phase
         return {
-            "phase": phase, "support_foot": support,
-            "com_pos": self.com_pos.copy(), "com_vel": self.com_vel.copy(),
-            "left_foot": self.l_foot.copy(), "right_foot": self.r_foot.copy(),
-            "swing_foot_pos": swing_pos, "swing_foot_vel": swing_vel, "zmp_des": zmp_d,
+            "phase": phase,
+            "support_foot": support,
+            "com_pos": self.com_pos.copy(),
+            "com_vel": self.com_vel.copy(),
+            "left_foot": self.l_foot.copy(),
+            "right_foot": self.r_foot.copy(),
+            "swing_foot_pos": swing_pos,
+            "swing_foot_vel": swing_vel,
+            "zmp_des": zmp_d,
         }
+
 
 class LegIK:
     def __init__(self, thigh=0.24, shin=0.20, foot=0.05, hip_y=0.08):
         self.L1, self.L2, self.L3, self.hip_y = thigh, shin, foot, hip_y
+
     def solve(self, foot_pos, foot_roll=0.0, foot_pitch=0.0, side="left"):
         x, y, z = foot_pos
         hip_yaw = 0.0
@@ -186,19 +247,32 @@ class LegIK:
             f"{side[0]}_ankle_roll_joint": ankle_roll,
         }
 
+
 class WholeBodyController:
     def __init__(self, leg_ik=None):
         self.leg_ik = leg_ik or LegIK()
         self.arm_default = {
-            "l_shoulder_pitch_joint": 0.0, "l_shoulder_roll_joint": 0.0, "l_shoulder_yaw_joint": 0.0,
-            "l_elbow_pitch_joint": -0.5, "l_wrist_roll_joint": 0.0, "l_wrist_pitch_joint": 0.0, "l_wrist_yaw_joint": 0.0,
-            "r_shoulder_pitch_joint": 0.0, "r_shoulder_roll_joint": 0.0, "r_shoulder_yaw_joint": 0.0,
-            "r_elbow_pitch_joint": -0.5, "r_wrist_roll_joint": 0.0, "r_wrist_pitch_joint": 0.0, "r_wrist_yaw_joint": 0.0,
+            "l_shoulder_pitch_joint": 0.0,
+            "l_shoulder_roll_joint": 0.0,
+            "l_shoulder_yaw_joint": 0.0,
+            "l_elbow_pitch_joint": -0.5,
+            "l_wrist_roll_joint": 0.0,
+            "l_wrist_pitch_joint": 0.0,
+            "l_wrist_yaw_joint": 0.0,
+            "r_shoulder_pitch_joint": 0.0,
+            "r_shoulder_roll_joint": 0.0,
+            "r_shoulder_yaw_joint": 0.0,
+            "r_elbow_pitch_joint": -0.5,
+            "r_wrist_roll_joint": 0.0,
+            "r_wrist_pitch_joint": 0.0,
+            "r_wrist_yaw_joint": 0.0,
         }
         self.torso_default = {"spine_pitch_joint": 0.0, "spine_yaw_joint": 0.0}
         self.head_default = {"neck_yaw_joint": 0.0, "neck_pitch_joint": 0.0}
 
-    def compute_targets(self, com_pos, left_foot, right_foot, base_rpy=None) -> Dict[str, float]:
+    def compute_targets(
+        self, com_pos, left_foot, right_foot, base_rpy=None
+    ) -> Dict[str, float]:
         pelvis = com_pos.copy()
         pelvis[2] -= 0.05
         l_rel = left_foot - pelvis

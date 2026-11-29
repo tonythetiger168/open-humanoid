@@ -11,6 +11,7 @@ Subscribes:
     /cmd_vel (geometry_msgs/Twist) - teleoperation commands
     /cmd_mode (std_msgs/String) - mode switch (stand/walk/teleop)
 """
+
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import JointState, Imu
@@ -19,9 +20,11 @@ from std_msgs.msg import String
 from tf2_ros import TransformBroadcaster
 import numpy as np
 import sys, os
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from simulation.pybullet_env import OpenHumanoidSim, SimConfig
 from control.main_controller import RobotController, ControlMode
+
 
 class HumanoidNode(Node):
     def __init__(self):
@@ -43,7 +46,7 @@ class HumanoidNode(Node):
             urdf_path="design/open_humanoid_v1.urdf",
             use_gui=False,
             sim_freq=240.0,
-            control_freq=50.0
+            control_freq=50.0,
         )
         self.sim = OpenHumanoidSim(self.cfg)
         self.sim.init()
@@ -59,7 +62,11 @@ class HumanoidNode(Node):
         self.controller.set_cmd_vel(msg.linear.x, msg.linear.y, msg.angular.z)
 
     def cmd_mode_cb(self, msg):
-        mode_map = {"stand": ControlMode.STAND, "walk": ControlMode.WALK, "teleop": ControlMode.TELEOP}
+        mode_map = {
+            "stand": ControlMode.STAND,
+            "walk": ControlMode.WALK,
+            "teleop": ControlMode.TELEOP,
+        }
         if msg.data in mode_map:
             self.controller.set_mode(mode_map[msg.data])
 
@@ -110,6 +117,7 @@ class HumanoidNode(Node):
             w.wrench.force.z = self.sim.foot_force[foot]
             pub.publish(w)
 
+
 def main(args=None):
     rclpy.init(args=args)
     node = HumanoidNode()
@@ -121,6 +129,7 @@ def main(args=None):
         node.sim.close()
         node.destroy_node()
         rclpy.shutdown()
+
 
 if __name__ == "__main__":
     main()
